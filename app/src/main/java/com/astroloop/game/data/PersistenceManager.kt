@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.astroloop.game.core.AudioMode
 import com.astroloop.game.core.StoryStage
+import android.widget.Toast
+import com.astroloop.game.core.StoryStage
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 class PersistenceManager(context: Context) {
 
@@ -340,6 +345,90 @@ class PersistenceManager(context: Context) {
 
     // --- Story Phase ---
 
+    private val appContext = context.applicationContext
+
+    /** Writes every saved key to [file] as JSON, with each value's type. */
+    fun exportSaveTo(file: File): Boolean = try {
+        val root = JSONObject()
+        for ((key, value) in prefs.all) {
+            val entry = JSONObject()
+            when (value) {
+                is Int -> entry.put("t", "i").put("v", value)
+                is Long -> entry.put("t", "l").put("v", value)
+                is Float -> entry.put("t", "f").put("v", value.toDouble())
+                is Boolean -> entry.put("t", "b").put("v", value)
+                is String -> entry.put("t", "s").put("v", value)
+                is Set<*> -> entry.put("t", "ss").put("v", JSONArray(value.map { it.toString() }))
+                else -> continue
+            }
+            root.put(key, entry)
+        }
+        file.parentFile?.mkdirs()
+        file.writeText(root.toString(2))
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Replaces every saved key with the contents of [file]. Nothing changes unless the whole file parses. */
+    fun importSaveFrom(file: File): Boolean = try {
+        val root = JSONObject(file.readText())
+        val editor = prefs.edit().clear()
+        for (key in root.keys().asSequence()) {
+            val entry = root.getJSONObject(key)
+            when (entry.getString("t")) {
+                "i" -> editor.putInt(key, entry.getInt("v"))
+                "l" -> editor.putLong(key, entry.getLong("v"))
+                "f" -> editor.putFloat(key, entry.getDouble("v").toFloat())
+                "b" -> editor.putBoolean(key, entry.getBoolean("v"))
+                "s" -> editor.putString(key, entry.getString("v"))
+                "ss" -> {
+                    val arr = entry.getJSONArray("v")
+                    editor.putStringSet(key, (0 until arr.length()).map { arr.getString(it) }.toSet())
+                }
+            }
+        }
+        editor.commit()
+    } catch (e: Exception) {
+        false
+    }
+
+    /** The app's own folder on shared storage: Android/data/<package>/files. Needs no permission. */
+    fun saveFolder(): File? = appContext.getExternalFilesDir(null)
+
+    /** Debug: export to the save folder. */
+    fun exportSaveToDevice() {
+        val dir = saveFolder()
+        if (dir == null) {
+            toast("No storage folder available")
+            return
+        }
+        val ok = exportSaveTo(File(dir, SAVE_FILE_NAME))
+        toast(if (ok) "Exported to ${dir.path}" else "Export failed")
+    }
+
+    /**
+     * Debug: import [SAVE_FILE_NAME] from the save folder, overwriting the current save.
+     * The current save is backed up to a timestamped file in the same folder first.
+     */
+    fun importSaveFromDevice(): Boolean {
+        val dir = saveFolder()
+        val file = dir?.let { File(it, SAVE_FILE_NAME) }
+        if (dir == null || file == null || !file.exists()) {
+            toast("No $SAVE_FILE_NAME in ${dir?.path ?: "storage"}")
+            return false
+        }
+        exportSaveTo(File(dir, "astrohunt_save_backup_${System.currentTimeMillis()}.json"))
+        val ok = importSaveFrom(file)
+        toast(if (ok) "Save imported" else "Import failed: file is not a valid save")
+        return ok
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+    }
+
+    internal fun prefsForTest() = prefs
     internal fun prefsForTest() = prefs
 
     fun getStoryStageCode(): Int = prefs.getInt("story_stage", 0)
@@ -625,6 +714,7 @@ class PersistenceManager(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "astrohunt_save"
+        const val SAVE_FILE_NAME = "astrohunt_save.json"
         private const val KEY_YEN = "yen"
         private const val KEY_UNLOCKED_SHIPS = "unlocked_ships"
         private const val KEY_UNLOCKED_PILOTS = "unlocked_pilots"
