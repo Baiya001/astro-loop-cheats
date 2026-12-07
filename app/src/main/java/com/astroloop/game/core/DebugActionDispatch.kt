@@ -145,6 +145,16 @@ object DebugActionDispatch {
                 p.setCrystalReleased(false)
                 DebugMirror.populate(state, p)
             }
+            "EXPORT_SAVE" -> {
+                p.exportSaveToDevice()
+            }
+            "IMPORT_SAVE" -> {
+                if (p.importSaveFromDevice()) {
+                    DebugMirror.populate(state, p)
+                    host.closeMenu()
+                    host.returnToHangar()
+                }
+            }
             "ARCADE_OPEN" -> {
                 // onGameOver(0, false) is the established route from here to the
                 // hangar — RESET_SMALL, RESET_BIG and SET_CORRUPT all take it. The
